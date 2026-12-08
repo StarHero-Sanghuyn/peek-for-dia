@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Peek",
-  "version": "1.7.1",
-  "description": "Arc-style Peek and Blank Window: Shift+click a link to preview it in a floating card, or open a light window with its own tabs.",
+  "version": "1.7.2",
+  "description": "Arc-style Peek and Blank Window: click new-tab links or Shift+click links to preview them in a floating card.",
   "permissions": [
     "declarativeNetRequestWithHostAccess",
     "storage",

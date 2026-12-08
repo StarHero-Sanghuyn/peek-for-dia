@@ -1,4 +1,4 @@
-const DEFAULTS = { modifier: 'shift', mode: 'overlay', autoPeekSites: [] };
+const DEFAULTS = { modifier: 'click', mode: 'overlay', autoPeekSites: [] };
 
 const flash = (text) => {
   const el = document.getElementById('saved');

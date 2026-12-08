@@ -64,7 +64,9 @@
 
     <section>
       <h2>Trigger</h2>
-      <p class="help">What you hold while clicking a link to peek it.</p>
+      <p class="help">Choose how to open links in a peek.</p>
+      <label class="opt"><input type="radio" name="modifier" value="click">
+        <span>Click (new-tab links) <small>Open links with target=_blank without holding a key. Shift + click still works. Normal same-tab navigation is unchanged unless configured below.</small></span></label>
       <label class="opt"><input type="radio" name="modifier" value="shift">
         <span><kbd>Shift</kbd> + click <small>Same as Arc. Replaces the browser's "open in new window".</small></span></label>
       <label class="opt"><input type="radio" name="modifier" value="alt">
@@ -81,8 +83,8 @@
 
     <section>
       <h2>Always peek on these sites</h2>
-      <p class="help">Like Arc's pinned tabs: on these sites, a normal click on a link that leaves the site opens a peek. One domain per line.</p>
-      <textarea id="sites" placeholder="mail.google.com&#10;slack.com&#10;linear.app" spellcheck="false"></textarea>
+      <p class="help">Like Arc's pinned tabs: on these sites, a normal click on a link that leaves the site opens a peek. One domain per line. Enter <kbd>*</kbd> to enable this on every site (links to a different hostname, ignoring www).</p>
+      <textarea id="sites" placeholder="mail.google.com&#10;slack.com&#10;linear.app&#10;*" spellcheck="false"></textarea>
       <div class="saved" id="saved"></div>
     </section>
 

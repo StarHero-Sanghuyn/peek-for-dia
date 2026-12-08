@@ -2,12 +2,12 @@
 
 Two Arc features for Dia, Chrome, Brave, Edge or any Chromium browser:
 
-- **Peek:** Shift+click a link and it opens in a floating card over the page. Esc or a click outside closes it.
+- **Peek:** Click a new-tab link (target=_blank), or Shift+click a link, to open a floating card over the page. Esc or a click outside closes it.
 - **Blank Window:** a light window with its own tabs and none of the profile sidebar, pinned tabs or favorites. Press Ctrl+Option+N (Ctrl+Alt+N on Windows), or right-click the toolbar icon → New Blank Window.
 
 ## Install (Dia)
 
-1. Get the code: `git clone https://github.com/guibyui/peek-for-dia.git`, or click **Code → Download ZIP** on GitHub and unzip it. Put it somewhere permanent (the browser loads the extension from that folder, so don't delete it).
+1. Get the code: `git clone https://github.com/StarHero-Sanghuyn/peek-for-dia.git`, or click **Code → Download ZIP** on GitHub and unzip it. Put it somewhere permanent (the browser loads the extension from that folder, so don't delete it).
 2. Open `chrome://extensions` in Dia.
 3. Turn on **Developer mode** (top right).
 4. Click **Load unpacked** and pick the `peek-for-dia` folder (the one containing `manifest.json`).
@@ -19,7 +19,7 @@ To update, pull the latest code (or download the ZIP again), then click the relo
 
 | Action | How |
 | --- | --- |
-| Peek a link | Shift + click (or right-click → **Peek link**) |
+| Peek a link | Click a new-tab link, Shift + click, or right-click → **Peek link** |
 | Close | Esc, click outside, or the × button |
 | Open the peek as a real tab | ⌘/Ctrl + Enter, or the expand button |
 | Move it to a Blank Window | Window button in the card header |
@@ -63,9 +63,11 @@ Limits: no per-tab DevTools beyond the window's, browser extensions' toolbar but
 
 Click the toolbar icon:
 
-- **Trigger:** Shift + click (Arc default) or Option/Alt + click if you want to keep Shift + click as "new window".
+- **Trigger:** Click (new-tab links) is the fresh-install default. Plain clicks on HTTP(S) links with an effective `target=_blank` open a Peek; Shift + click remains available. Choose Shift + click or Option/Alt + click for the original behavior. Existing saved trigger preferences are retained, so select Click manually after updating if needed.
 - **Show peeks as:** floating card (default) or a small popup window that closes when you click back to the main window.
-- **Always peek on these sites:** Arc's pinned-tab behavior. On listed domains, a plain click on a link that leaves the site opens a peek. Good for mail.google.com, Slack, Linear.
+- **Always peek on these sites:** Arc's pinned-tab behavior. On listed domains, a plain click on a link that leaves the site opens a peek. Good for mail.google.com, Slack, Linear. Enter `*` to apply on every site (different hostname, ignoring `www.`).
+
+Plain-click Peek does not replace JavaScript-only `window.open()` calls. Cmd/Ctrl+click, middle-click, and download links keep their browser behavior; Blank Window behavior is unchanged.
 
 ## ⌘⇧C and Dia's own Copy URL
 
@@ -79,6 +81,10 @@ Dia's ⌘⇧C also flashes "Copied Current URL" in its toolbar (and copies the w
 2. `chrome://extensions/shortcuts` (link in Settings): set Peek's **Copy current URL** to ⌘⇧C and **Copy current URL as Markdown** to ⌥⇧⌘C.
 
 The extension then copies the peeked page when a peek is open, the current tab in a Blank Window, and the normal tab otherwise, with a single "Copied Current URL" pill.
+
+## Tests
+
+Run the click-rule regression tests with Node.js 18 or newer: `node --test tests/auto-peek.test.cjs`.
 
 ## How it works
 

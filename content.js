@@ -1,5 +1,5 @@
 // Peek: content script (runs in every frame)
-//  - In normal pages: catches Shift+click (or your chosen trigger) on links.
+//  - In normal pages: catches new-tab clicks, Shift+click or your chosen trigger.
 //  - In the top frame: hosts the full-screen peek overlay frame (and, for
 //    same-site links, the peeked page's own frame laid over the card).
 //  - Inside a peek card: reports the current URL/title, forwards Esc and
@@ -16,7 +16,7 @@
   const inBlank = !isTop && window.name.startsWith('__blank_tab_') && window.parent === window.top;
 
   const DEFAULT_BLANK_SHORTCUT = { code: 'KeyN', ctrlKey: true, altKey: true, shiftKey: false, metaKey: false };
-  const DEFAULTS = { modifier: 'shift', mode: 'overlay', autoPeekSites: [], blankShortcut: DEFAULT_BLANK_SHORTCUT };
+  const DEFAULTS = { modifier: 'click', mode: 'overlay', autoPeekSites: [], blankShortcut: DEFAULT_BLANK_SHORTCUT };
   let settings = { ...DEFAULTS };
   chrome.storage.sync.get(DEFAULTS).then((s) => { settings = s; }).catch(() => {});
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -67,6 +67,7 @@
   function modifierPressed(e) {
     const only = (key) =>
       ['shiftKey', 'altKey', 'metaKey', 'ctrlKey'].every((k) => (k === key ? e[k] : !e[k]));
+    // Plain-click mode retains Shift+click as an explicit Peek shortcut.
     return settings.modifier === 'alt' ? only('altKey') : only('shiftKey');
   }
 
@@ -74,13 +75,26 @@
     return host.replace(/^www\./, '').split('.').slice(-2).join('.');
   }
 
-  function shouldAutoPeek(e, url) {
+  function shouldAutoPeek(e, link) {
+    // Preserve browser shortcuts such as Cmd/Ctrl+click and Alt+click.
     if (e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return false;
+
+    const { el, url } = link;
+    const target = (el.getAttribute('target') ||
+      document.querySelector('base[target]')?.getAttribute('target') || '').toLowerCase();
+    if (settings.modifier === 'click' && target === '_blank') return true;
+
     const sites = settings.autoPeekSites || [];
     if (!sites.length) return false;
     const here = location.hostname;
+    // A wildcard applies to every source site. Compare hostnames instead of
+    // the last two labels so unrelated .co.kr / .co.uk sites stay distinct.
+    if (sites.includes('*')) {
+      const normalizeHost = (host) => host.replace(/^www\./, '');
+      return normalizeHost(url.hostname) !== normalizeHost(here);
+    }
     const onListedSite = sites.some((s) => here === s || here.endsWith('.' + s));
-    // Arc only peeks links that leave the pinned site
+    // Preserve the original per-site behavior.
     return onListedSite && baseDomain(url.hostname) !== baseDomain(here);
   }
 
@@ -110,7 +124,7 @@
       return;
     }
 
-    if (!modifierPressed(e) && !shouldAutoPeek(e, link.url)) return;
+    if (!modifierPressed(e) && !shouldAutoPeek(e, link)) return;
 
     e.preventDefault();
     e.stopPropagation();

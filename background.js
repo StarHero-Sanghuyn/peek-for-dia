@@ -3,7 +3,7 @@
 // a page be framed, the nonce that proves a peek card was opened by us, the
 // "open in tab / window" actions and the popup-window fallback.
 
-const DEFAULTS = { modifier: 'shift', mode: 'overlay', autoPeekSites: [] };
+const DEFAULTS = { modifier: 'click', mode: 'overlay', autoPeekSites: [] };
 
 const getSettings = () => chrome.storage.sync.get(DEFAULTS);
 const isPeekPage = (sender) => (sender.url || '').startsWith('chrome-extension://');
