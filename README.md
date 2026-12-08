@@ -32,6 +32,18 @@ Shift + click inside a peek navigates the card instead of stacking another one. 
 
 While a peek is open, ⌘/Ctrl + R and F5 reload the peeked page wherever focus is (in the page, the card header, or the page behind). The browser's own toolbar reload button still reloads the whole tab; extensions can't change that, so use the card's reload button.
 
+## External links (experimental, v1.8.0)
+
+1. Make Dia your default browser in macOS System Settings.
+2. Open Peek settings → **External links** → **Open in small popup window** (off by default).
+3. With Dia already running and at least one existing tab, click a link in a desktop app such as Slack, KakaoTalk or Teams. The extension attempts to move the new tab into a native Chromium popup, keeping the same tab instead of opening the URL again.
+
+- **⌘/Ctrl + Enter**, or right-click the page → **Open Peek in Dia tab**, returns the current page to the normal tab strip. An optional browser-level shortcut can be assigned in `chrome://extensions/shortcuts` (Open the current Peek popup in a Dia tab).
+- The extension first tries to move the tab. Chromium documents cross-window tab moves for normal windows only, so if moving a popup tab fails, it opens the current HTTP(S) URL in a normal tab and closes the popup only after that succeeds. The fallback reloads the page and can lose unsaved form or in-page state.
+- Escape and closing on return to a main Dia window can be toggled independently. Switching to another application alone does not close an external popup. Initial dimensions default to 1100 × 800; optionally remember size/position locally.
+- Detection uses the first HTTP(S) main-frame `webNavigation.onCommitted` event with `start_page` in a recently created tab. Chromium has no guaranteed external-app flag. Address-bar, history, reload, renderer and other ordinary navigation are excluded by the transition/qualifier checks; startup and last-tab cases are conservatively left alone. Slow first navigations or a sleeping worker can be missed. Dia-specific event behavior, macOS Spaces, initial window focus and cold starts require real-device testing. A main window may briefly appear before the popup. Incognito is excluded.
+- The new `webNavigation` permission observes the navigation type locally. No URL log is created, no external service is contacted, and no additional frame-header bypass is used for external popups.
+
 ## Blank Window
 
 Open one with **Ctrl+Option+N** (Ctrl+Alt+N on Windows), right-click the toolbar icon → **New Blank Window**, right-click a link → **Open link in Blank Window**, or the window button on a peek card.
@@ -84,7 +96,7 @@ The extension then copies the peeked page when a peek is open, the current tab i
 
 ## Tests
 
-Run the click-rule regression tests with Node.js 18 or newer: `node --test tests/auto-peek.test.cjs`.
+Run the regression tests with Node.js 18 or newer: `node --test tests/*.test.cjs`. External-link tests use mocked Chromium APIs, not a real Dia browser.
 
 ## How it works
 

@@ -1,10 +1,11 @@
-const DEFAULTS = { modifier: 'click', mode: 'overlay', autoPeekSites: [] };
+const DEFAULTS = { modifier: 'click', mode: 'overlay', autoPeekSites: [], externalLinks: 'tab', externalEscape: true, externalCloseOnBlur: true, externalRememberBounds: true, externalWidth: 1100, externalHeight: 800 };
 
-const flash = (text) => {
-  const el = document.getElementById('saved');
+const flash = (text, target = 'saved') => {
+  const el = document.getElementById(target);
   el.textContent = text;
-  clearTimeout(flash.t);
-  flash.t = setTimeout(() => { el.textContent = ''; }, 1500);
+  flash.timers ||= {};
+  clearTimeout(flash.timers[target]);
+  flash.timers[target] = setTimeout(() => { el.textContent = ''; }, 1500);
 };
 
 const cleanSites = (text) =>
@@ -15,14 +16,40 @@ const cleanSites = (text) =>
 chrome.storage.sync.get(DEFAULTS).then((s) => {
   document.querySelector(`input[name=modifier][value=${s.modifier}]`).checked = true;
   document.querySelector(`input[name=mode][value=${s.mode}]`).checked = true;
+  document.querySelector(`input[name=externalLinks][value=${s.externalLinks}]`).checked = true;
+  for (const key of ['externalEscape', 'externalCloseOnBlur', 'externalRememberBounds']) document.getElementById(key).checked = s[key];
+  for (const key of ['externalWidth', 'externalHeight']) document.getElementById(key).value = s[key];
   document.getElementById('sites').value = (s.autoPeekSites || []).join('\n');
 });
 
 for (const input of document.querySelectorAll('input[type=radio]')) {
   input.addEventListener('change', () => {
-    chrome.storage.sync.set({ [input.name]: input.value }).then(() => flash('Saved'));
+    chrome.storage.sync.set({ [input.name]: input.value }).then(() => flash('Saved', input.name === 'externalLinks' ? 'externalSaved' : 'saved'));
   });
 }
+
+for (const key of ['externalEscape', 'externalCloseOnBlur', 'externalRememberBounds']) {
+  const input = document.getElementById(key);
+  input.addEventListener('change', () => {
+    chrome.storage.sync.set({ [key]: input.checked }).then(() => flash('Saved', 'externalSaved'));
+  });
+}
+for (const key of ['externalWidth', 'externalHeight']) {
+  const input = document.getElementById(key);
+  input.addEventListener('change', async () => {
+    if (input.value === '' || !input.checkValidity()) {
+      input.value = (await chrome.storage.sync.get(DEFAULTS))[key];
+      return;
+    }
+    await chrome.storage.sync.set({ [key]: Number(input.value) });
+    await chrome.storage.local.remove('externalPopupBounds');
+    flash('Saved', 'externalSaved');
+  });
+}
+document.getElementById('resetExternalBounds').addEventListener('click', async () => {
+  await chrome.storage.local.remove('externalPopupBounds');
+  flash('Saved size reset', 'externalSaved');
+});
 
 let timer;
 document.getElementById('sites').addEventListener('input', (e) => {

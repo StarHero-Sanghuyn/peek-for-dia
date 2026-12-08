@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Peek",
-  "version": "1.7.2",
-  "description": "Arc-style Peek and Blank Window: click new-tab links or Shift+click links to preview them in a floating card.",
+  "version": "1.8.0",
+  "description": "Arc-style Peek, Blank Window and optional external-link popup windows.",
   "permissions": [
     "declarativeNetRequestWithHostAccess",
     "storage",
@@ -11,7 +11,8 @@
     "clipboardWrite",
     "history",
     "offscreen",
-    "clipboardRead"
+    "clipboardRead",
+    "webNavigation"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -70,6 +71,9 @@
     },
     "copy-url-markdown": {
       "description": "Copy current URL as Markdown (peek-aware)"
+    },
+    "promote-peek": {
+      "description": "Open the current Peek popup in a Dia tab"
     }
   }
 }

@@ -1,13 +1,14 @@
 # Privacy Policy for Peek
 
-_Last updated: 2026-11-20_
+_Last updated: 2026-12-08_
 
 Peek does not collect, store, sell or share personal data. It has no servers, no analytics and no telemetry, and it makes no network requests of its own. This page explains what the extension touches on your device and why.
 
 ## What stays on your device
 
-- **Settings.** Your choices (the peek trigger, whether peeks show as a card or a popup window, your "always peek on these sites" list, and your Blank Window shortcut) are saved with the browser's `storage` API. If you are signed in to your browser's sync, the browser may sync these settings between your own devices. The extension author never receives them.
+- **Settings.** Your choices (the peek trigger, whether peeks show as a card or a popup window, your "always peek on these sites" list, your Blank Window shortcut, and external-link popup preferences) are saved with the browser's `storage` API. If you are signed in to your browser's sync, the browser may sync these settings between your own devices. The extension author never receives them.
 - **Temporary state.** While a peek or Blank Window is open, Peek keeps short-lived state (which tab has a peek open, and the address and title of the peeked page) in browser session storage. It is cleared when the browser session ends.
+- **External-link detection (optional).** Peek checks the navigation type of recently created tabs locally to distinguish possible external-app links. Candidate tab IDs are transient; open popup IDs are kept in session storage. Remembered window dimensions and position are stored locally if enabled. No URL log, external-app identity, or navigation history is recorded by this feature or transmitted.
 - **Browsing history.** In a Blank Window, the address box suggests pages from your browser history using the `history` API. The history is read locally to show suggestions. It is not stored, copied or sent anywhere.
 - **Clipboard.** Peek writes to the clipboard when you use its copy actions (Copy URL, Copy as Markdown). While a peek or Blank Window is open, it also reads the clipboard to notice when the browser's own "Copy URL" shortcut has copied the wrong address, and replaces it with the address you are looking at. Clipboard contents are compared locally and are never stored or sent anywhere. When no peek or Blank Window is open, the clipboard is not read.
 - **Site icons.** Tab icons in a Blank Window come from the browser's local favicon cache.
@@ -29,6 +30,7 @@ Nothing else is transmitted. The extension does not load or run remote code.
 | `contextMenus` | The "Peek link" and "Open link in Blank Window" menu items. |
 | `favicon` | Show site icons on Blank Window tabs. |
 | `history` | Address-bar suggestions in a Blank Window. |
+| `webNavigation` | Inspect local navigation types to route possible external links into a popup when enabled. |
 | `clipboardRead`, `clipboardWrite`, `offscreen` | Copy URL / Copy as Markdown, and fixing the address the browser's own shortcut copies. |
 
 ## Open source

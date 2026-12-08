@@ -573,15 +573,35 @@
     }
   }, true);
 
-  // Window mode: Esc closes the popup, Cmd/Ctrl+Enter promotes it to a tab
-  if (window.opener === null) {
-    window.addEventListener('load', async () => {
-      const res = await send({ type: 'peek:whoami' });
-      if (!res || !res.isPeekWindow) return;
-      window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') send({ type: 'peek:close-window' });
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send({ type: 'peek:window-to-tab' });
-      }, true);
-    }, { once: true });
+  // Window mode: support a tab moved into a popup after its document loaded,
+  // even when it has an opener. Ordinary Dia tabs keep their native shortcuts.
+  let windowStatus = { isPeekWindow: false, closeOnEscape: false };
+  let windowStatusRevision = 0;
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'peek:window-status') {
+      windowStatusRevision++;
+      windowStatus = msg;
+    }
+  });
+  async function refreshWindowStatus() {
+    const revision = windowStatusRevision;
+    const res = await send({ type: 'peek:whoami' });
+    if (res && revision === windowStatusRevision) windowStatus = res;
   }
+  refreshWindowStatus();
+  window.addEventListener('load', refreshWindowStatus, { once: true });
+  window.addEventListener('focus', refreshWindowStatus);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'sync' && changes.externalEscape) refreshWindowStatus();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (!windowStatus.isPeekWindow || host || e.repeat || e.isComposing) return;
+    if (e.key === 'Escape' && windowStatus.closeOnEscape) {
+      stopKey(e);
+      send({ type: 'peek:close-window' });
+    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+      stopKey(e);
+      send({ type: 'peek:window-to-tab' });
+    }
+  }, true);
 })();

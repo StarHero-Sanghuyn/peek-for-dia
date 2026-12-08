@@ -82,6 +82,25 @@
     </section>
 
     <section>
+      <h2>External links (experimental)</h2>
+      <p class="help">Choose how HTTP(S) links from Slack, KakaoTalk, Teams and other apps open. Dia must be your default browser. Detection is best-effort.</p>
+      <label class="opt"><input type="radio" name="externalLinks" value="tab">
+        <span>Open in main browser <small>Use Dia's default behavior.</small></span></label>
+      <label class="opt"><input type="radio" name="externalLinks" value="popup">
+        <span>Open in small popup window <small>Move a newly opened external-link tab into its own window, independently of the Peek trigger above.</small></span></label>
+      <label class="opt"><input type="checkbox" id="externalEscape"><span>Close with Escape</span></label>
+      <label class="opt"><input type="checkbox" id="externalCloseOnBlur"><span>Close when returning to a main Dia window <small>Switching to another app does not automatically close the popup.</small></span></label>
+      <label class="opt"><input type="checkbox" id="externalRememberBounds"><span>Remember popup size and position <small>Stored on this device. Turn off to use the initial dimensions below.</small></span></label>
+      <div class="shortcut">
+        <label>Width <input type="number" id="externalWidth" min="320" max="3840" step="1" style="width:90px"> px</label>
+        <label>Height <input type="number" id="externalHeight" min="240" max="2160" step="1" style="width:90px"> px</label>
+        <button id="resetExternalBounds" type="button">Reset saved size</button>
+      </div>
+      <p class="help small"><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd> or right-click → <b>Open Peek in Dia tab</b> sends the current page to the main browser. If moving the tab is unsupported, the URL is reopened there.</p>
+      <div class="saved" id="externalSaved" role="status"></div>
+    </section>
+
+    <section>
       <h2>Always peek on these sites</h2>
       <p class="help">Like Arc's pinned tabs: on these sites, a normal click on a link that leaves the site opens a peek. One domain per line. Enter <kbd>*</kbd> to enable this on every site (links to a different hostname, ignoring www).</p>
       <textarea id="sites" placeholder="mail.google.com&#10;slack.com&#10;linear.app&#10;*" spellcheck="false"></textarea>
@@ -121,6 +140,7 @@
         <li><kbd>Esc</kbd> or click outside: close</li>
         <li><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd>: open as a full tab</li>
         <li>Right-click any link → <b>Peek link</b></li>
+        <li>In a popup, right-click → <b>Open Peek in Dia tab</b> (or use the optional extension shortcut).</li>
       </ul>
     </section>
   </main>

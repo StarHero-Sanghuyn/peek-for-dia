@@ -3,9 +3,21 @@
 // a page be framed, the nonce that proves a peek card was opened by us, the
 // "open in tab / window" actions and the popup-window fallback.
 
-const DEFAULTS = { modifier: 'click', mode: 'overlay', autoPeekSites: [] };
+importScripts('external-links.js');
+
+const DEFAULTS = { modifier: 'click', mode: 'overlay', autoPeekSites: [], externalLinks: 'tab', externalEscape: true, externalCloseOnBlur: true, externalRememberBounds: true, externalWidth: 1100, externalHeight: 800 };
 
 const getSettings = () => chrome.storage.sync.get(DEFAULTS);
+const external = createExternalLinkController(chrome, getSettings);
+// Register synchronously so a suspended MV3 worker is woken by these events.
+const safeExternal = (fn) => (...args) => { Promise.resolve(fn(...args)).catch((err) => console.warn('Peek external link:', String(err))); };
+chrome.tabs.onCreated.addListener(external.onCreated);
+chrome.tabs.onRemoved.addListener(external.onTabRemoved);
+chrome.webNavigation.onCommitted.addListener(safeExternal(external.onCommitted), { url: [{ schemes: ['http', 'https'] }] });
+chrome.runtime.onStartup.addListener(safeExternal(external.onStartup));
+chrome.windows.onRemoved.addListener(safeExternal(external.onWindowRemoved));
+chrome.windows.onFocusChanged.addListener(safeExternal(external.onFocusChanged));
+chrome.windows.onBoundsChanged.addListener(safeExternal(external.onBoundsChanged));
 const isPeekPage = (sender) => (sender.url || '').startsWith('chrome-extension://');
 
 // ---------- session state (service workers can be killed at any time) ----------
@@ -96,6 +108,8 @@ async function openPeekWindow(windowId, url) {
   const created = await chrome.windows.create({ url, type: 'popup', focused: true, ...bounds })
     .catch(() => chrome.windows.create({ url, type: 'popup', focused: true }));
   await setState({ peekWindowId: created.id });
+  const [popupTab] = await chrome.tabs.query({ windowId: created.id, active: true }).catch(() => []);
+  if (popupTab) await chrome.tabs.sendMessage(popupTab.id, { type: 'peek:window-status', isPeekWindow: true, closeOnEscape: true }, { frameId: 0 }).catch(() => {});
 }
 
 // ---------- clipboard ----------
@@ -236,6 +250,26 @@ async function hideOverlay(tabId) {
   await revokeFraming(tabId);
 }
 
+// ---------- promote a popup into Dia's normal tab strip ----------
+
+let promotingPeekWindow = null;
+async function promotePeek(tab) {
+  if (!tab) return { ok: false };
+  if (await external.get(tab.windowId)) return external.promote(tab);
+  const state = await getState();
+  if (tab.windowId !== state.peekWindowId || promotingPeekWindow !== null) return { ok: false };
+  promotingPeekWindow = tab.windowId;
+  try {
+    const result = await promotePopupTab(chrome, tab);
+    if (result.ok) {
+      const current = await getState();
+      if (current.peekWindowId === tab.windowId) await setState({ peekWindowId: null });
+      await chrome.tabs.sendMessage(tab.id, { type: 'peek:window-status', isPeekWindow: false, closeOnEscape: false }, { frameId: 0 }).catch(() => {});
+    }
+    return result;
+  } finally { promotingPeekWindow = null; }
+}
+
 // ---------- messages ----------
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -314,33 +348,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return {};
 
       case 'peek:whoami': {
+        if (tab && await external.get(tab.windowId)) {
+          return { isPeekWindow: true, closeOnEscape: (await getSettings()).externalEscape };
+        }
         const state = await getState();
-        return { isPeekWindow: !!tab && tab.windowId === state.peekWindowId };
+        return { isPeekWindow: !!tab && tab.windowId === state.peekWindowId, closeOnEscape: true };
       }
 
       case 'peek:close-window': {
+        if (tab && await external.get(tab.windowId)) {
+          if ((await getSettings()).externalEscape) await external.close(tab);
+          return {};
+        }
         const state = await getState();
-        if (tab && tab.windowId === state.peekWindowId) {
+        if (tab && tab.windowId === state.peekWindowId && promotingPeekWindow !== tab.windowId) {
           try { await chrome.windows.remove(state.peekWindowId); } catch (_) {}
-          await setState({ peekWindowId: null });
+          const current = await getState();
+          if (current.peekWindowId === tab.windowId) await setState({ peekWindowId: null });
         }
         return {};
       }
 
-      case 'peek:window-to-tab': {
-        // Promote the popup window's page into a regular tab.
-        const state = await getState();
-        if (tab && tab.windowId === state.peekWindowId) {
-          const normal = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
-          if (normal) {
-            await chrome.tabs.move(tab.id, { windowId: normal.id, index: -1 });
-            await chrome.tabs.update(tab.id, { active: true });
-            await chrome.windows.update(normal.id, { focused: true });
-          }
-          await setState({ peekWindowId: null });
-        }
-        return {};
-      }
+      case 'peek:window-to-tab':
+        return promotePeek(tab);
     }
     return {};
   })().then(sendResponse, (err) => sendResponse({ error: String(err) }));
@@ -352,9 +382,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.windows.onFocusChanged.addListener(async (windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return; // switched to another app
   const state = await getState();
-  if (state.peekWindowId && windowId !== state.peekWindowId) {
+  if (state.peekWindowId && windowId !== state.peekWindowId && promotingPeekWindow !== state.peekWindowId) {
     try { await chrome.windows.remove(state.peekWindowId); } catch (_) {}
-    await setState({ peekWindowId: null });
+    const current = await getState();
+    if (current.peekWindowId === state.peekWindowId) await setState({ peekWindowId: null });
   }
 });
 
@@ -377,6 +408,7 @@ chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({ id: 'peek-link', title: 'Peek link', contexts: ['link'] });
     chrome.contextMenus.create({ id: 'blank-link', title: 'Open link in Blank Window', contexts: ['link'] });
     chrome.contextMenus.create({ id: 'blank-new', title: 'New Blank Window', contexts: ['action'] });
+    chrome.contextMenus.create({ id: 'peek-promote', title: 'Open Peek in Dia tab', contexts: ['page', 'link', 'selection'] });
   });
 });
 
@@ -384,6 +416,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'peek-link' && tab && info.linkUrl) openPeek(tab, info.linkUrl, null, null);
   if (info.menuItemId === 'blank-link' && info.linkUrl) openBlankWindow(info.linkUrl, tab && tab.windowId);
   if (info.menuItemId === 'blank-new') openBlankWindow(null, tab && tab.windowId);
+  if (info.menuItemId === 'peek-promote') promotePeek(tab).catch(console.warn);
 });
 
 // Toolbar button opens settings; the keyboard shortcut opens a Blank Window
@@ -392,6 +425,12 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'open-blank-window') openBlankWindow(null, tab && tab.windowId);
   if (command === 'copy-url') copyCurrentUrl(tab, false);
   if (command === 'copy-url-markdown') copyCurrentUrl(tab, true);
+  if (command === 'promote-peek') {
+    (async () => {
+      if (!tab) [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      await promotePeek(tab);
+    })().catch(console.warn);
+  }
 });
 
 // Our own "Copy URL": if you hand ⌘⇧C to the extension (and turn off Dia's), only
