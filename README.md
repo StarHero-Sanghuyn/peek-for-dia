@@ -32,17 +32,52 @@ Shift + click inside a peek navigates the card instead of stacking another one. 
 
 While a peek is open, ⌘/Ctrl + R and F5 reload the peeked page wherever focus is (in the page, the card header, or the page behind). The browser's own toolbar reload button still reloads the whole tab; extensions can't change that, so use the card's reload button.
 
-## External links (experimental, v1.8.0)
+## External links (experimental)
 
 1. Make Dia your default browser in macOS System Settings.
 2. Open Peek settings → **External links** → **Open in small popup window** (off by default).
-3. With Dia already running and at least one existing tab, click a link in a desktop app such as Slack, KakaoTalk or Teams. The extension attempts to move the new tab into a native Chromium popup, keeping the same tab instead of opening the URL again.
+3. With Dia already running and at least one existing tab, click a link in a desktop app such as Slack, KakaoTalk or Teams. Dia opens a new tab as usual; Peek reopens the link in a native popup window (the same `chrome.windows.create({ url, type: 'popup' })` as the Small popup window Peek mode, so you stay logged in) and closes that tab.
 
-- **⌘/Ctrl + Enter**, or right-click the page → **Open Peek in Dia tab**, returns the current page to the normal tab strip. An optional browser-level shortcut can be assigned in `chrome://extensions/shortcuts` (Open the current Peek popup in a Dia tab).
-- The extension first tries to move the tab. Chromium documents cross-window tab moves for normal windows only, so if moving a popup tab fails, it opens the current HTTP(S) URL in a normal tab and closes the popup only after that succeeds. The fallback reloads the page and can lose unsaved form or in-page state.
-- Escape and closing on return to a main Dia window can be toggled independently. Switching to another application alone does not close an external popup. Initial dimensions default to 1100 × 800; optionally remember size/position locally.
-- Detection uses the first HTTP(S) main-frame `webNavigation.onCommitted` event with `start_page` in a recently created tab. Chromium has no guaranteed external-app flag. Address-bar, history, reload, renderer and other ordinary navigation are excluded by the transition/qualifier checks; startup and last-tab cases are conservatively left alone. Slow first navigations or a sleeping worker can be missed. Dia-specific event behavior, macOS Spaces, initial window focus and cold starts require real-device testing. A main window may briefly appear before the popup. Incognito is excluded.
-- The new `webNavigation` permission observes the navigation type locally. No URL log is created, no external service is contacted, and no additional frame-header bypass is used for external popups.
+- **⌘/Ctrl + Enter**, or right-click the page → **Peek** → **Open Peek in Dia tab**, returns the current page to the normal tab strip. An optional browser-level shortcut can be assigned in `chrome://extensions/shortcuts` (Open the current Peek popup in a Dia tab). Peek first moves the tab itself (`tabs.move`, no reload; this works in Dia 1.60.1). If that fails it opens the current URL in a normal tab and closes the popup only after that succeeds; the fallback reloads the page.
+- Right-click a page → **Peek** → **Move this tab to Peek popup** sends a normal tab to an external-link popup. Both items are on the menu of the page itself; Dia's menu for a tab in the sidebar does not take extension items.
+- One external-link popup at a time: the next link replaces it. Escape and closing on return to a main Dia window can be toggled independently. Switching to another application alone does not close the popup. Initial dimensions default to 1100 × 800; optionally remember size/position locally.
+- **Open on the display you clicked from (optional helper).** An extension cannot see other apps' windows or the mouse pointer, so by default the popup opens over the Dia window. The helper in `native/` is a small Swift program that, when Peek asks, returns the work area of the display under the mouse pointer; right after a click in another app, that is the app's display. Install it once from the project folder (needs the Xcode Command Line Tools for `swiftc`; the extension ID is shown in Peek settings), then press **Use the helper** in Peek settings to grant the optional `nativeMessaging` permission. A remembered popup position is kept when it is on the pointer's display. If the helper is missing or does not answer within 0.5 s, the popup opens over the Dia window as before.
+
+  ```bash
+  native/install.sh <extension-id>
+  native/install.sh --uninstall
+  ```
+
+  Dia 1.60.1 reads native messaging hosts from Google Chrome's folder (`~/Library/Application Support/Google/Chrome/NativeMessagingHosts`), not from its own user data folder, so that is where the script writes the host manifest. `allowed_origins` limits the host to Peek.
+
+### How external links are detected
+
+No extension API says that another app opened a tab, so Peek looks at when the tab appeared and when it started loading. Measured in Dia 1.60.1 (macOS) with **External link diagnostics**:
+
+| | Link from another app | ⌘T, then type a URL | Link in a page (⌘-click, `target=_blank`) |
+|---|---|---|---|
+| Dia window focus | `WINDOW_ID_NONE` → window 45–600 ms before the tab is created | Dia already in front | Dia already in front |
+| First request (`onBeforeNavigate`) | 9–28 ms before `tabs.onCreated` | about 6 s after the tab is created, when Enter is pressed | before `tabs.onCreated` |
+| `onCreatedNavigationTarget` | no | no | yes, before the request |
+| First commit | `typed` + `from_address_bar` | `typed` + `from_address_bar` | `link` |
+| `openerTabId` | set (previously active tab) | set | set |
+
+Chromium itself reports external links as `start_page`; Dia's own URL handler reports them like address-bar input, which is why v1.8.0 (which required `start_page` and excluded `from_address_bar`) never opened a popup in Dia. Peek now decides as soon as both the new tab and its first HTTP(S) request are known, without waiting for the server to answer: the tab must have appeared while Dia was in the background or within 2 seconds of Dia coming to the front, and its first request must start within 1 second of the tab appearing. Tabs opened by pages, tabs that started on a browser page, prerendering, the first 8 seconds after browser start, pinned tabs, incognito and the last tab of a window are left alone; restored tabs load later than that and are left alone too. The last focus change and the browser start time are kept in `chrome.storage.session`, so a service worker that was stopped while idle still has them. A new tab and its first request arrive within a second of each other and are matched in memory.
+
+Limits:
+
+- Dia brings its main window to the front before the extension sees the tab, so the main window shows briefly before the popup appears (Dia's new tab stayed visible for 0.04–0.2 s in measurements, down from about 0.5 s in v1.8.0), and closing the popup returns to Dia rather than to the app you came from. Extensions cannot activate another application.
+- The page loads twice: Dia's tab starts loading it, and the popup loads the link again. Peek closes Dia's tab as soon as the popup exists, which often stops the first load, but single-use links (some sign-in or confirmation links) may still be used up by it. Use **Open in main browser** if that matters to you.
+- Moving the tab itself into a popup (`windows.create({ tabId, type: 'popup' })`) crashed Dia 1.60.1 in 3 of 4 attempts (an AppKit layout exception), so Peek does not do that.
+- A link from a launcher that does not take focus from Dia (Dia stays in front) is not detected and opens as a normal tab. If Dia is not running, the link opens normally.
+- A bookmark or another new tab that starts loading at once, opened within 2 seconds of switching to Dia, is treated as an external link. Typing a URL into a new tab is not: its first request starts only when you press Enter.
+- After Peek is reloaded or updated, tabs that were already open lose Shift+click and the other in-page shortcuts until they are reloaded. Browsers do not reconnect an extension's page scripts in open tabs.
+
+### External link diagnostics
+
+Peek settings → **External link diagnostics** → **Start diagnostics** records tab, navigation and focus events for 10 minutes on this device: event names, tab and window IDs, navigation types, focus timing and the routing decision with its reason (for example `browser-already-active` or `first-request-late`). URLs are reduced to their scheme; titles and page content are never recorded. **Refresh log**, **Copy log** and **Clear log** are on the same page.
+
+- The `webNavigation` permission observes, locally, when navigations start. The address of a page that starts loading is held in the service worker's memory for at most a second, to match it with a new tab, and is never stored. No URL log is created, no external service is contacted, and no additional frame-header bypass is used for external popups.
 
 ## Blank Window
 

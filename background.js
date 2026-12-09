@@ -3,21 +3,51 @@
 // a page be framed, the nonce that proves a peek card was opened by us, the
 // "open in tab / window" actions and the popup-window fallback.
 
-importScripts('external-links.js');
+importScripts('diagnostics.js', 'external-links.js');
 
 const DEFAULTS = { modifier: 'click', mode: 'overlay', autoPeekSites: [], externalLinks: 'tab', externalEscape: true, externalCloseOnBlur: true, externalRememberBounds: true, externalWidth: 1100, externalHeight: 800 };
 
 const getSettings = () => chrome.storage.sync.get(DEFAULTS);
-const external = createExternalLinkController(chrome, getSettings);
+const diag = createDiagnostics(chrome);
+const external = createExternalLinkController(chrome, getSettings, { diag });
+diag.log('worker.start', { version: chrome.runtime.getManifest().version });
 // Register synchronously so a suspended MV3 worker is woken by these events.
 const safeExternal = (fn) => (...args) => { Promise.resolve(fn(...args)).catch((err) => console.warn('Peek external link:', String(err))); };
-chrome.tabs.onCreated.addListener(external.onCreated);
-chrome.tabs.onRemoved.addListener(external.onTabRemoved);
-chrome.webNavigation.onCommitted.addListener(safeExternal(external.onCommitted), { url: [{ schemes: ['http', 'https'] }] });
+const HTTP_ONLY = { url: [{ schemes: ['http', 'https'] }] };
+chrome.tabs.onCreated.addListener(safeExternal(external.onCreated));
+chrome.tabs.onRemoved.addListener(safeExternal((id, info) => {
+  diag.log('tabs.onRemoved', { tabId: id, windowId: info.windowId, windowClosing: !!info.isWindowClosing });
+  return external.onTabRemoved(id);
+}));
+chrome.webNavigation.onBeforeNavigate.addListener(safeExternal(external.onBeforeNavigate), HTTP_ONLY);
+chrome.webNavigation.onCreatedNavigationTarget.addListener(safeExternal(external.onCreatedNavigationTarget));
 chrome.runtime.onStartup.addListener(safeExternal(external.onStartup));
-chrome.windows.onRemoved.addListener(safeExternal(external.onWindowRemoved));
+chrome.windows.onRemoved.addListener(safeExternal((id) => {
+  diag.log('windows.onRemoved', { windowId: id });
+  return external.onWindowRemoved(id);
+}));
 chrome.windows.onFocusChanged.addListener(safeExternal(external.onFocusChanged));
 chrome.windows.onBoundsChanged.addListener(safeExternal(external.onBoundsChanged));
+
+// Diagnostic-only events. They are attached while a diagnostics session is
+// running, so the worker is not woken by them otherwise.
+const diagListeners = [
+  [chrome.tabs.onActivated, (i) => diag.log('tabs.onActivated', { tabId: i.tabId, windowId: i.windowId })],
+  [chrome.tabs.onAttached, (id, i) => diag.log('tabs.onAttached', { tabId: id, windowId: i.newWindowId, index: i.newPosition })],
+  [chrome.tabs.onDetached, (id, i) => diag.log('tabs.onDetached', { tabId: id, windowId: i.oldWindowId })],
+  [chrome.windows.onCreated, (w) => diag.log('windows.onCreated', { windowId: w.id, type: w.type, focused: !!w.focused, state: w.state || '' })],
+  [chrome.webNavigation.onCommitted, (d) => {
+    if (d.frameId === 0) diag.log('webNavigation.onCommitted', { tabId: d.tabId, transitionType: d.transitionType,
+      transitionQualifiers: d.transitionQualifiers || [], urlScheme: urlScheme(d.url) });
+  }, HTTP_ONLY]
+];
+function attachDiagListeners() {
+  for (const [event, fn, filter] of diagListeners) {
+    if (event.hasListener(fn)) continue;
+    if (filter) event.addListener(fn, filter); else event.addListener(fn);
+  }
+}
+diag.active().then((on) => { if (on) attachDiagListeners(); }).catch(() => {});
 const isPeekPage = (sender) => (sender.url || '').startsWith('chrome-extension://');
 
 // ---------- session state (service workers can be killed at any time) ----------
@@ -357,7 +387,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'peek:close-window': {
         if (tab && await external.get(tab.windowId)) {
-          if ((await getSettings()).externalEscape) await external.close(tab);
+          if ((await getSettings()).externalEscape) await external.close(tab, 'escape');
           return {};
         }
         const state = await getState();
@@ -371,6 +401,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'peek:window-to-tab':
         return promotePeek(tab);
+
+      case 'diag:start':
+      case 'diag:clear':
+        // Only the settings page may control diagnostics.
+        if (!(sender.url || '').startsWith(chrome.runtime.getURL('options.html'))) return { ok: false };
+        if (msg.type === 'diag:start') {
+          await diag.start();
+          attachDiagListeners();
+          const [focused, settings] = await Promise.all([
+            chrome.windows.getLastFocused().catch(() => null), getSettings()]);
+          await diag.log('diag.started', { version: chrome.runtime.getManifest().version,
+            externalLinks: settings.externalLinks, closeOnReturn: !!settings.externalCloseOnBlur,
+            lastFocusedWindow: focused ? { windowId: focused.id, type: focused.type, focused: !!focused.focused } : null });
+        } else await diag.clear();
+        return { ok: true };
     }
     return {};
   })().then(sendResponse, (err) => sendResponse({ error: String(err) }));
@@ -403,20 +448,26 @@ chrome.tabs.onRemoved.addListener((tabId) => revokeFraming(tabId));
 
 // ---------- context menu + toolbar button ----------
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: 'peek-link', title: 'Peek link', contexts: ['link'] });
     chrome.contextMenus.create({ id: 'blank-link', title: 'Open link in Blank Window', contexts: ['link'] });
     chrome.contextMenus.create({ id: 'blank-new', title: 'New Blank Window', contexts: ['action'] });
     chrome.contextMenus.create({ id: 'peek-promote', title: 'Open Peek in Dia tab', contexts: ['page', 'link', 'selection'] });
+    chrome.contextMenus.create({ id: 'peek-to-popup', title: 'Move this tab to Peek popup', contexts: ['page'] }, () => {
+      const err = chrome.runtime.lastError;
+      diag.log('menus.created', { reason: details.reason, error: err ? scrubError(err) : '' });
+    });
   });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
+  diag.log('menu.clicked', { menuItemId: info.menuItemId, tabId: tab ? tab.id : null, windowId: tab ? tab.windowId : null });
   if (info.menuItemId === 'peek-link' && tab && info.linkUrl) openPeek(tab, info.linkUrl, null, null);
   if (info.menuItemId === 'blank-link' && info.linkUrl) openBlankWindow(info.linkUrl, tab && tab.windowId);
   if (info.menuItemId === 'blank-new') openBlankWindow(null, tab && tab.windowId);
   if (info.menuItemId === 'peek-promote') promotePeek(tab).catch(console.warn);
+  if (info.menuItemId === 'peek-to-popup') external.moveToPopup(tab).catch(console.warn);
 });
 
 // Toolbar button opens settings; the keyboard shortcut opens a Blank Window

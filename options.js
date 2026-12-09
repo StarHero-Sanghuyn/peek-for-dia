@@ -51,6 +51,94 @@ document.getElementById('resetExternalBounds').addEventListener('click', async (
   flash('Saved size reset', 'externalSaved');
 });
 
+// ---------- display helper (optional native messaging host) ----------
+
+const HELPER = 'com.peekfordia.pointer';
+const helperStatus = document.getElementById('helperStatus');
+const helperToggle = document.getElementById('helperToggle');
+const helperCmd = document.getElementById('helperCmd');
+const NATIVE = { permissions: ['nativeMessaging'] };
+async function renderHelper() {
+  const allowed = await chrome.permissions.contains(NATIVE).catch(() => false);
+  helperToggle.textContent = allowed ? 'Stop using the helper' : 'Use the helper';
+  helperCmd.hidden = true;
+  if (!allowed) { helperStatus.textContent = 'Off.'; return; }
+  if (typeof chrome.runtime.sendNativeMessage !== 'function') {
+    helperStatus.textContent = 'On. Reload this page to check the helper.';
+    return;
+  }
+  let error = '';
+  const reply = await chrome.runtime.sendNativeMessage(HELPER, { type: 'ping' })
+    .catch((e) => { error = String((e && e.message) || e); return null; });
+  if (reply && reply.ok) { helperStatus.textContent = 'Helper connected.'; return; }
+  helperStatus.textContent = `On, but Peek cannot reach the helper (${error || 'no reply'}). ` +
+    'If it is not installed, run this in Terminal from the project folder, then press Check again:';
+  helperCmd.textContent = `native/install.sh ${chrome.runtime.id}`;
+  helperCmd.hidden = false;
+}
+helperToggle.addEventListener('click', async () => {
+  const allowed = await chrome.permissions.contains(NATIVE).catch(() => false);
+  const changed = await (allowed ? chrome.permissions.remove(NATIVE) : chrome.permissions.request(NATIVE)).catch(() => false);
+  // An open page does not get runtime.sendNativeMessage when the permission is
+  // granted later (seen in Dia 1.60.1), so reload to pick it up.
+  if (changed && !allowed) { location.reload(); return; }
+  renderHelper();
+});
+document.getElementById('helperCheck').addEventListener('click', renderHelper);
+renderHelper();
+
+// ---------- external link diagnostics ----------
+
+const DIAG_KEY = 'externalDiagnostics';
+const diagLog = document.getElementById('diagLog');
+const diagStatus = document.getElementById('diagStatus');
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`; };
+
+function diagLines(d) {
+  let prev = null;
+  return (d.entries || []).map(({ t, event, ...rest }) => {
+    const delta = prev === null ? '' : `+${t - prev}ms`;
+    prev = t;
+    const fields = Object.entries(rest).map(([k, v]) => `${k}=${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`);
+    return [clock(t), delta.padStart(9), event, ...fields].join(' ');
+  });
+}
+
+async function renderDiag() {
+  const d = (await chrome.storage.local.get(DIAG_KEY))[DIAG_KEY];
+  const lines = d ? diagLines(d) : [];
+  diagLog.hidden = !lines.length;
+  diagLog.textContent = lines.join('\n');
+  const version = `Peek ${chrome.runtime.getManifest().version} · `;
+  if (!d) diagStatus.textContent = version + 'Not recording. No log saved.';
+  else if (d.until > Date.now()) diagStatus.textContent = version + `Recording until ${clock(d.until).slice(0, 5)} · ${lines.length} events`;
+  else diagStatus.textContent = version + `Stopped at ${clock(d.until).slice(0, 8)} · ${lines.length} events`;
+  return { d, lines };
+}
+
+document.getElementById('diagStart').addEventListener('click', async () => {
+  await chrome.runtime.sendMessage({ type: 'diag:start' });
+  renderDiag();
+});
+document.getElementById('diagRefresh').addEventListener('click', renderDiag);
+document.getElementById('diagClear').addEventListener('click', async () => {
+  await chrome.runtime.sendMessage({ type: 'diag:clear' });
+  renderDiag();
+});
+document.getElementById('diagCopy').addEventListener('click', async () => {
+  const { d, lines } = await renderDiag();
+  const browser = (/(Chrome|Chromium)\/[\d.]+/.exec(navigator.userAgent) || [''])[0];
+  const head = `Peek ${chrome.runtime.getManifest().version} external link diagnostics · ${browser} · ${navigator.platform}` +
+    (d ? ` · started ${new Date(d.startedAt).toISOString()}` : '');
+  try {
+    await navigator.clipboard.writeText([head, ...lines].join('\n'));
+    diagStatus.textContent = `Copied ${lines.length} events.`;
+  } catch (_) { diagStatus.textContent = 'Copy failed. Select the log text and copy it manually.'; }
+});
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes[DIAG_KEY]) renderDiag(); });
+renderDiag();
+
 let timer;
 document.getElementById('sites').addEventListener('input', (e) => {
   clearTimeout(timer);

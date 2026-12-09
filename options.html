@@ -44,12 +44,16 @@
                        padding: 5px 14px; border-radius: 8px; cursor: pointer; }
     .shortcut button:hover { border-color: var(--accent); color: var(--accent); }
     .help.small { font-size: 12px; }
+    #helperStatus { font-weight: 600; color: var(--text); }
     .shortcut button.link { border: 0; background: none; color: var(--muted); padding: 5px 4px; }
     .shortcut button.link:hover { color: var(--accent); }
     kbd.big.recording { border-color: var(--accent); color: var(--accent); }
     a { color: var(--accent); }
     ol.steps { padding-left: 20px; }
     ol.steps li { margin: 6px 0; color: var(--text); }
+    pre.log { max-height: 320px; overflow: auto; margin: 0; padding: 10px; border-radius: 8px;
+              border: 1px solid var(--border); background: var(--bg);
+              font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
   </style>
 </head>
 <body>
@@ -83,11 +87,11 @@
 
     <section>
       <h2>External links (experimental)</h2>
-      <p class="help">Choose how HTTP(S) links from Slack, KakaoTalk, Teams and other apps open. Dia must be your default browser. Detection is best-effort.</p>
+      <p class="help">Choose how HTTP(S) links from Slack, KakaoTalk, Teams and other apps open. Dia must be your default browser and already running. Detection is best-effort: a new tab counts as an external link when Dia was just brought to the front by another app and the tab started loading at once.</p>
       <label class="opt"><input type="radio" name="externalLinks" value="tab">
         <span>Open in main browser <small>Use Dia's default behavior.</small></span></label>
       <label class="opt"><input type="radio" name="externalLinks" value="popup">
-        <span>Open in small popup window <small>Move a newly opened external-link tab into its own window, independently of the Peek trigger above.</small></span></label>
+        <span>Open in small popup window <small>Reopens the link in its own popup window and closes the new tab Dia made for it, independently of the Peek trigger above. The page loads a second time. One popup at a time: the next link replaces it.</small></span></label>
       <label class="opt"><input type="checkbox" id="externalEscape"><span>Close with Escape</span></label>
       <label class="opt"><input type="checkbox" id="externalCloseOnBlur"><span>Close when returning to a main Dia window <small>Switching to another app does not automatically close the popup.</small></span></label>
       <label class="opt"><input type="checkbox" id="externalRememberBounds"><span>Remember popup size and position <small>Stored on this device. Turn off to use the initial dimensions below.</small></span></label>
@@ -96,8 +100,28 @@
         <label>Height <input type="number" id="externalHeight" min="240" max="2160" step="1" style="width:90px"> px</label>
         <button id="resetExternalBounds" type="button">Reset saved size</button>
       </div>
-      <p class="help small"><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd> or right-click → <b>Open Peek in Dia tab</b> sends the current page to the main browser. If moving the tab is unsupported, the URL is reopened there.</p>
+      <p class="help small"><b>Open on the display you clicked from.</b> On its own, Peek places the popup over the Dia window. The optional Peek helper, a small program in this project's <code>native/</code> folder, tells Peek which display the mouse pointer is on, so the popup opens on the display of the app you clicked in. It never receives addresses.</p>
+      <p id="helperStatus" class="help small" role="status"></p>
+      <div class="shortcut">
+        <button id="helperToggle" type="button">Use the helper</button>
+        <button id="helperCheck" type="button" class="link">Check again</button>
+      </div>
+      <pre id="helperCmd" class="log" hidden></pre>
+      <p class="help small"><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd> or right-click the page → <b>Peek</b> → <b>Open Peek in Dia tab</b> sends the current page to the main browser. If moving the tab is unsupported, the URL is reopened there. Right-click any page → <b>Peek</b> → <b>Move this tab to Peek popup</b> does the reverse.</p>
       <div class="saved" id="externalSaved" role="status"></div>
+    </section>
+
+    <section>
+      <h2>External link diagnostics</h2>
+      <p class="help">Records tab, navigation and window-focus events for 10 minutes, so you can see why a link from another app did or did not open in a popup. The log stays on this device. It keeps event names, tab and window IDs, navigation types and decisions; URLs are reduced to their scheme (such as <code>https</code>), and page titles and content are never recorded.</p>
+      <div class="shortcut">
+        <button id="diagStart" type="button">Start diagnostics</button>
+        <button id="diagRefresh" type="button">Refresh log</button>
+        <button id="diagCopy" type="button">Copy log</button>
+        <button id="diagClear" type="button" class="link">Clear log</button>
+      </div>
+      <p class="help small" id="diagStatus" role="status"></p>
+      <pre id="diagLog" class="log" hidden></pre>
     </section>
 
     <section>
@@ -140,7 +164,7 @@
         <li><kbd>Esc</kbd> or click outside: close</li>
         <li><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd>: open as a full tab</li>
         <li>Right-click any link → <b>Peek link</b></li>
-        <li>In a popup, right-click → <b>Open Peek in Dia tab</b> (or use the optional extension shortcut).</li>
+        <li>In a popup, right-click the page → <b>Peek</b> → <b>Open Peek in Dia tab</b> (or use the optional extension shortcut).</li>
       </ul>
     </section>
   </main>
