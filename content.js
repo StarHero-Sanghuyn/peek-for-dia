@@ -109,6 +109,7 @@
     if (findLink(e)) e.preventDefault();
   }, true);
 
+  let pendingPeek = null;
   window.addEventListener('click', (e) => {
     if (e.button !== 0 || !alive()) return;
     const link = findLink(e);
@@ -131,9 +132,21 @@
 
     if (!modifierPressed(e) && !shouldAutoPeek(e, link)) return;
 
+    // Let the page's own click handlers run first (click analytics such as
+    // nlog, recently-viewed lists); the decision waits for the bubble phase.
+    pendingPeek = { event: e, link };
+  }, true);
+
+  // Last stop of the bubble phase. A page that called preventDefault opens the
+  // link itself (e.g. window.open with a tracking URL), so Peek stays out. If a
+  // page handler stopped propagation, this never runs and the link opens normally.
+  window.addEventListener('click', (e) => {
+    if (!pendingPeek || pendingPeek.event !== e) return;
+    const { link } = pendingPeek;
+    pendingPeek = null;
+    if (e.defaultPrevented || !alive()) return;
+
     e.preventDefault();
-    e.stopPropagation();
-    e.stopImmediatePropagation();
 
     if (inPeek) {
       // Already inside a peek: just navigate the card.
@@ -146,7 +159,7 @@
       x: isTop ? e.clientX : null,
       y: isTop ? e.clientY : null
     });
-  }, true);
+  });
 
   // ---------- copy-link shortcut (Ctrl/Cmd+Shift+C, add Alt for Markdown) ----------
 

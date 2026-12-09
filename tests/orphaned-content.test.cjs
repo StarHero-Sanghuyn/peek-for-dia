@@ -28,21 +28,28 @@ function page({ orphaned = false } = {}) {
     isTop: true, inPeek: false, inBlank: false,
     location: { hostname: 'jira.example.com' },
     document: { baseURI: 'https://jira.example.com/', querySelector: () => null },
-    window: { addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); } }
+    window: { addEventListener: (type, fn, capture) => { (listeners[type] ||= []).push({ fn, capture: !!capture }); } }
   };
   vm.runInNewContext(code, context);
   const link = Object.assign(new Element(), {
     localName: 'a', href: 'https://jira.example.com/browse/ABC-1',
     getAttribute: (name) => (name === 'target' ? '_blank' : null), hasAttribute: () => false
   });
-  const fire = (type, init) => {
+  // Window capture listeners, then the page's own handler, then window bubble
+  // listeners, the order a real click is dispatched in.
+  const fire = (type, init, pageHandler = () => {}) => {
     const e = { button: 0, shiftKey: false, altKey: false, metaKey: false, ctrlKey: false,
       clientX: 10, clientY: 20, repeat: false, defaultPrevented: false, stopped: false,
       composedPath: () => [link],
       preventDefault() { this.defaultPrevented = true; },
       stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; },
       ...init };
-    for (const fn of listeners[type] || []) fn(e);
+    const run = (capture) => {
+      for (const l of listeners[type] || []) if (l.capture === capture && !e.stopped) l.fn(e);
+    };
+    run(true);
+    if (!e.stopped) pageHandler(e);
+    run(false);
     return e;
   };
   return { fire, sent };
@@ -53,6 +60,28 @@ test('a live script peeks a plain click on a new-tab link', () => {
   const e = p.fire('click', {});
   assert.equal(e.defaultPrevented, true);
   assert.deepEqual(p.sent.map((m) => m.type), ['peek:open']);
+});
+
+test('the page still sees a peeked click, so click analytics fire', () => {
+  const p = page();
+  let pageSawClick = false;
+  const e = p.fire('click', {}, () => { pageSawClick = true; });
+  assert.equal(pageSawClick, true);
+  assert.equal(e.stopped, false);
+  assert.deepEqual(p.sent.map((m) => m.type), ['peek:open']);
+});
+
+test('a click the page opens itself (preventDefault) is left to the page', () => {
+  const p = page();
+  p.fire('click', {}, (e) => e.preventDefault());
+  assert.deepEqual(p.sent, []);
+});
+
+test('a click the page stops from bubbling opens normally', () => {
+  const p = page();
+  const e = p.fire('click', {}, (ev) => ev.stopPropagation());
+  assert.equal(e.defaultPrevented, false);
+  assert.deepEqual(p.sent, []);
 });
 
 test('an orphaned script lets a plain click on a new-tab link open normally', () => {
