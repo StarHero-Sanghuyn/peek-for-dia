@@ -27,12 +27,17 @@
   const send = (msg) => {
     try { return chrome.runtime.sendMessage(msg).catch(() => {}); } catch (_) { return Promise.resolve(); }
   };
+  // When Peek is reloaded or updated, this script keeps running in tabs that
+  // were already open, but chrome.runtime.id becomes undefined and messages
+  // fail. Handlers check this first so they leave clicks and keys to the page
+  // instead of swallowing them (a new-tab link would otherwise do nothing).
+  const alive = () => { try { return !!chrome.runtime.id; } catch (_) { return false; } };
 
   // ---------- Blank Window shortcut (default Ctrl+Option+N, set in Settings) ----------
   // Browsers don't let extensions register Ctrl+Option combos, so the page listens itself.
   window.addEventListener('keydown', (e) => {
     const k = settings.blankShortcut;
-    if (!k || !k.code || e.repeat) return;
+    if (!k || !k.code || e.repeat || !alive()) return;
     if (e.code !== k.code) return;
     if (!!e.ctrlKey !== !!k.ctrlKey || !!e.altKey !== !!k.altKey ||
         !!e.shiftKey !== !!k.shiftKey || !!e.metaKey !== !!k.metaKey) return;
@@ -100,12 +105,12 @@
 
   // Stop Shift+mousedown on a link from extending the text selection.
   window.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || !modifierPressed(e)) return;
+    if (e.button !== 0 || !modifierPressed(e) || !alive()) return;
     if (findLink(e)) e.preventDefault();
   }, true);
 
   window.addEventListener('click', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !alive()) return;
     const link = findLink(e);
     if (!link) return;
 
@@ -556,7 +561,7 @@
 
   // Keys pressed while focus is still on the page behind the card
   window.addEventListener('keydown', (e) => {
-    if (!host) return;
+    if (!host || !alive()) return;
     if (e.key === 'Escape') {
       stopKey(e);
       send({ type: 'peek:request-close' });
@@ -707,7 +712,7 @@
     if (area === 'sync' && changes.externalEscape) refreshWindowStatus();
   });
   window.addEventListener('keydown', (e) => {
-    if (!windowStatus.isPeekWindow || host || e.repeat || e.isComposing) return;
+    if (!windowStatus.isPeekWindow || host || e.repeat || e.isComposing || !alive()) return;
     if (e.key === 'Escape' && windowStatus.closeOnEscape) {
       stopKey(e);
       send({ type: 'peek:close-window' });

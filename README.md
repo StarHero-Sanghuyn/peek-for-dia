@@ -72,7 +72,7 @@ Limits:
 - Moving the tab itself into a popup (`windows.create({ tabId, type: 'popup' })`) crashed Dia 1.60.1 in 3 of 4 attempts (an AppKit layout exception), so Peek does not do that.
 - A link from a launcher that does not take focus from Dia (Dia stays in front) is not detected and opens as a normal tab. If Dia is not running, the link opens normally.
 - A bookmark or another new tab that starts loading at once, opened within 2 seconds of switching to Dia, is treated as an external link. Typing a URL into a new tab is not: its first request starts only when you press Enter.
-- After Peek is reloaded or updated, tabs that were already open lose Shift+click and the other in-page shortcuts until they are reloaded. Browsers do not reconnect an extension's page scripts in open tabs.
+- After Peek is reloaded or updated, tabs that were already open lose Shift+click, plain-click Peek and the other in-page shortcuts until they are reloaded. Browsers do not reconnect an extension's page scripts in open tabs. Since 1.9.1 such a tab leaves clicks to Dia, so links still open normally; before 1.9.1 a plain click on a link that opens a new tab did nothing there. Tabs opened before updating to 1.9.1 still have the old script and need one reload.
 
 ### External link diagnostics
 
