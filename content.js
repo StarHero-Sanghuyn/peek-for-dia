@@ -573,6 +573,114 @@
     }
   }, true);
 
+  // Popup windows: Dia's address bar there shows only the domain, and an
+  // extension can't change it or tell when the mouse is over it. The mouse
+  // leaving the page through its top edge has gone up to that bar, so a card
+  // with the full URL drops down just below it.
+  let urlCard = null;
+  function syncUrlCard() {
+    if (!windowStatus.isPeekWindow) {
+      if (urlCard) { urlCard.destroy(); urlCard = null; }
+      return;
+    }
+    if (!urlCard) urlCard = createUrlCard();
+  }
+
+  function createUrlCard() {
+    const el = document.createElement('div');
+    const root = el.attachShadow({ mode: 'closed' });
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+      :host { all: initial; }
+      .card { position: fixed; top: 6px; left: 50%; z-index: 2147483647; box-sizing: border-box;
+        width: min(720px, calc(100vw - 32px)); height: 34px; display: flex; align-items: center;
+        gap: 6px; padding: 0 4px 0 11px; border-radius: 10px; color: #1f1f23;
+        background: rgba(255,255,255,.86); -webkit-backdrop-filter: blur(16px) saturate(1.6);
+        backdrop-filter: blur(16px) saturate(1.6);
+        box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 8px 28px rgba(0,0,0,.16);
+        font: 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        opacity: 0; visibility: hidden; transform: translate(-50%, -6px); pointer-events: none;
+        transition: opacity 140ms ease, transform 140ms ease, visibility 0s linear 140ms; }
+      .card.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); pointer-events: auto;
+        transition: opacity 140ms ease, transform 140ms ease; }
+      svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor;
+        stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+      .link { opacity: .55; }
+      input { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; outline: none;
+        background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; }
+      button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: 0;
+        padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
+      button:hover { background: rgba(0,0,0,.07); }
+      @media (prefers-color-scheme: dark) {
+        .card { color: #ececf0; background: rgba(40,40,44,.86);
+          box-shadow: 0 0 0 .5px rgba(255,255,255,.14), 0 8px 28px rgba(0,0,0,.4); }
+        button:hover { background: rgba(255,255,255,.1); }
+      }`);
+    root.adoptedStyleSheets = [sheet];
+    const ICONS = {
+      copy: '<svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 3.5v-.4a1.6 1.6 0 0 0-1.6-1.6H4.1a1.6 1.6 0 0 0-1.6 1.6v4.8a1.6 1.6 0 0 0 1.6 1.6h.4"/></svg>',
+      done: '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+      failed: '<svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>'
+    };
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = '<svg class="link" viewBox="0 0 16 16"><path d="M6.8 9.2l2.4-2.4M7.4 4.6l.9-.9a2.6 2.6 0 0 1 3.7 3.7l-.9.9M8.6 11.4l-.9.9a2.6 2.6 0 0 1-3.7-3.7l.9-.9"/></svg>' +
+      '<input readonly spellcheck="false" aria-label="Page URL"><button type="button" title="Copy URL" aria-label="Copy URL"></button>';
+    const input = card.querySelector('input');
+    const button = card.querySelector('button');
+    button.innerHTML = ICONS.copy;
+    root.append(card);
+
+    // The first click selects the whole URL; dragging still selects part of it
+    input.addEventListener('click', () => { if (input.selectionStart === input.selectionEnd) input.select(); });
+    let resetTimer = null;
+    button.addEventListener('click', async () => {
+      const ok = await copyLink(location.href);
+      button.innerHTML = ok ? ICONS.done : ICONS.failed;
+      button.title = ok ? 'Copied' : 'Copy failed';
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => { button.innerHTML = ICONS.copy; button.title = 'Copy URL'; }, 1200);
+    });
+
+    let hideTimer = null;
+    let poll = null;
+    const shown = () => card.classList.contains('show');
+    const refresh = () => { if (input.value !== location.href) input.value = location.href; };
+    const show = () => {
+      clearTimeout(hideTimer);
+      if (!el.isConnected) document.documentElement.appendChild(el);
+      refresh();
+      card.classList.add('show');
+      // Single-page sites change the URL without a reload (polled like a peek card)
+      if (!poll) poll = setInterval(refresh, 700);
+    };
+    const hide = () => {
+      clearTimeout(hideTimer);
+      clearInterval(poll);
+      poll = null;
+      card.classList.remove('show');
+    };
+    // A short delay lets the mouse cross the gap between the address bar and the card
+    const hideSoon = () => { clearTimeout(hideTimer); hideTimer = setTimeout(hide, 400); };
+
+    const ac = new AbortController();
+    const opts = { capture: true, signal: ac.signal };
+    window.addEventListener('mouseout', (e) => {
+      if (e.relatedTarget) return; // still inside the page
+      if (e.clientY < 6) show(); // out through the top edge, toward Dia's address bar
+      else if (shown()) hideSoon();
+    }, opts);
+    window.addEventListener('mouseover', (e) => {
+      if (!shown()) return;
+      if (e.target === el) clearTimeout(hideTimer);
+      else if (!e.buttons) hideSoon(); // not while dragging to select part of the URL
+    }, opts);
+    window.addEventListener('blur', hide, opts);
+    document.documentElement.appendChild(el);
+
+    return { destroy() { ac.abort(); hide(); clearTimeout(resetTimer); el.remove(); } };
+  }
+
   // Window mode: support a tab moved into a popup after its document loaded,
   // even when it has an opener. Ordinary Dia tabs keep their native shortcuts.
   let windowStatus = { isPeekWindow: false, closeOnEscape: false };
@@ -581,12 +689,16 @@
     if (msg && msg.type === 'peek:window-status') {
       windowStatusRevision++;
       windowStatus = msg;
+      syncUrlCard();
     }
   });
   async function refreshWindowStatus() {
     const revision = windowStatusRevision;
     const res = await send({ type: 'peek:whoami' });
-    if (res && revision === windowStatusRevision) windowStatus = res;
+    if (res && revision === windowStatusRevision) {
+      windowStatus = res;
+      syncUrlCard();
+    }
   }
   refreshWindowStatus();
   window.addEventListener('load', refreshWindowStatus, { once: true });
